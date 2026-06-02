@@ -1,6 +1,7 @@
 package test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"testing"
 	"time"
 
@@ -280,13 +282,17 @@ var pciidVersionedTests = map[int]map[string]pciidTest{
 	14: pciidMacOS14Tests,
 }
 
-func restInspect(t *testing.T, vm *testVM) *config.VirtualMachine {
+func restClient(vm *testVM) *http.Client {
 	tr := &http.Transport{
 		Dial: func(_, _ string) (conn net.Conn, err error) {
 			return net.Dial("unix", vm.restSocketPath)
 		},
 	}
-	client := &http.Client{Transport: tr}
+	return &http.Client{Transport: tr}
+}
+
+func restInspect(t *testing.T, vm *testVM) *config.VirtualMachine {
+	client := restClient(vm)
 	resp, err := client.Get("http://vfkit/vm/inspect")
 	require.NoError(t, err)
 	defer resp.Body.Close()
@@ -296,6 +302,26 @@ func restInspect(t *testing.T, vm *testVM) *config.VirtualMachine {
 	err = json.Unmarshal(body, &unmarshalledVM)
 	require.NoError(t, err)
 	return &unmarshalledVM
+}
+
+func restSetVMState(t *testing.T, vm *testVM, state string) {
+	client := restClient(vm)
+	body, err := json.Marshal(map[string]string{"state": state})
+	require.NoError(t, err)
+	resp, err := client.Post("http://vfkit/vm/state", "application/json", bytes.NewReader(body))
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusAccepted, resp.StatusCode)
+}
+
+func restSaveVMState(t *testing.T, vm *testVM, path string) {
+	client := restClient(vm)
+	body, err := json.Marshal(map[string]string{"path": path})
+	require.NoError(t, err)
+	resp, err := client.Post("http://vfkit/vm/save", "application/json", bytes.NewReader(body))
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
 }
 
 func testPCIId(t *testing.T, test pciidTest, provider OsProvider) {
@@ -472,5 +498,59 @@ func TestIgnition(t *testing.T) {
 	require.Contains(t, string(output), ignTestData)
 
 	// time.Sleep(3600 * time.Second)
+	vm.Stop(t)
+}
+
+// TestVMStateSaveRestore verifies the full save/restore lifecycle via the REST
+// API and the --restore-from flag.  A running VM is paused, its state is saved
+// to disk, the process exits, and a new vfkit process restores the VM from the
+// saved file and resumes normal execution.
+//
+// Requires macOS 14 or newer on Apple Silicon.
+func TestVMStateSaveRestore(t *testing.T) {
+	if runtime.GOARCH != "arm64" {
+		t.Skip("VM state save/restore is not supported on Intel Macs")
+	}
+	if err := macOSAvailable(14); err != nil {
+		t.Skip("VM state save/restore requires macOS 14 or newer")
+	}
+
+	puipuiProvider := NewPuipuiProvider()
+	log.Info("fetching os image")
+	err := puipuiProvider.Fetch(t.TempDir())
+	require.NoError(t, err)
+
+	vm := NewTestVM(t, puipuiProvider)
+	defer vm.Close(t)
+
+	// The generic machine identifier must be reused across the save and restore
+	// processes, otherwise the restored VM configuration is incompatible with
+	// the saved state. Persist it so both vfkit invocations load the same one.
+	vm.config.GenericMachineIdentifierPath = filepath.Join(t.TempDir(), "machine.id")
+
+	vm.AddSSH(t, "vsock")
+	vm.Start(t)
+	vm.WaitForSSH(t)
+
+	restSetVMState(t, vm, "Pause")
+
+	saveFilePath := filepath.Join(t.TempDir(), "vm.state")
+	restSaveVMState(t, vm, saveFilePath)
+
+	info, err := os.Stat(saveFilePath)
+	require.NoError(t, err)
+	require.Greater(t, info.Size(), int64(0))
+
+	// Hard-stop the VM; vfkit exits once the VM reaches Stopped state.
+	restSetVMState(t, vm, "HardStop")
+	vm.vfkitCmd.Wait(t)
+
+	// Remove the vsock socket file left by the first process so the second
+	// process can bind to the same path from the VM config.
+	_ = os.Remove(vm.vsockPath)
+
+	vm.Start(t, "--restore-from", saveFilePath)
+	vm.WaitForSSH(t)
+
 	vm.Stop(t)
 }

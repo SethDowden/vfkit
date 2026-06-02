@@ -77,7 +77,7 @@ type vfkitRunner struct {
 	restSocketPath     string
 }
 
-func startVfkit(t *testing.T, vm *config.VirtualMachine) *vfkitRunner {
+func startVfkit(t *testing.T, vm *config.VirtualMachine, extraArgs ...string) *vfkitRunner {
 	const vfkitRelativePath = "../out/vfkit"
 
 	logFilePath := filepath.Join(t.TempDir(), fmt.Sprintf("%s.log", strings.ReplaceAll(t.Name(), "/", "")))
@@ -101,6 +101,7 @@ func startVfkit(t *testing.T, vm *config.VirtualMachine) *vfkitRunner {
 	vfkitCmd.Stdout = logFile
 	vfkitCmd.Stderr = logFile
 	vfkitCmd.Args = append(vfkitCmd.Args, restArgs...)
+	vfkitCmd.Args = append(vfkitCmd.Args, extraArgs...)
 
 	err = vfkitCmd.Start()
 	require.NoError(t, err)
@@ -220,8 +221,8 @@ func (vm *testVM) AddIgnition(t *testing.T, ignConfigPath string) {
 	vm.config.Ignition = ign
 }
 
-func (vm *testVM) Start(t *testing.T) {
-	vm.vfkitCmd = startVfkit(t, vm.config)
+func (vm *testVM) Start(t *testing.T, extraArgs ...string) {
+	vm.vfkitCmd = startVfkit(t, vm.config, extraArgs...)
 	vm.restSocketPath = vm.vfkitCmd.restSocketPath
 }
 
