@@ -25,13 +25,14 @@ import (
 // VirtualMachine is the top-level type. It describes the virtual machine
 // configuration (bootloader, devices, ...).
 type VirtualMachine struct {
-	Vcpus      uint           `json:"vcpus"`
-	Memory     strongunits.B  `json:"memoryBytes"`
-	Bootloader Bootloader     `json:"bootloader"`
-	Devices    []VirtioDevice `json:"devices,omitempty"`
-	Timesync   *TimeSync      `json:"timesync,omitempty"`
-	Ignition   *Ignition      `json:"ignition,omitempty"`
-	Nested     bool           `json:"nested,omitempty"`
+	Vcpus                        uint           `json:"vcpus"`
+	Memory                       strongunits.B  `json:"memoryBytes"`
+	Bootloader                   Bootloader     `json:"bootloader"`
+	Devices                      []VirtioDevice `json:"devices,omitempty"`
+	Timesync                     *TimeSync      `json:"timesync,omitempty"`
+	Ignition                     *Ignition      `json:"ignition,omitempty"`
+	Nested                       bool           `json:"nested,omitempty"`
+	GenericMachineIdentifierPath string         `json:"genericMachineIdentifierPath,omitempty"`
 }
 
 // TimeSync enables synchronization of the host time to the linux guest after the host was suspended.
@@ -116,6 +117,9 @@ func (vm *VirtualMachine) ToCmdLine() ([]string, error) {
 
 	if vm.Nested {
 		args = append(args, "--nested")
+	}
+	if vm.GenericMachineIdentifierPath != "" {
+		args = append(args, "--machine-identifier-path", vm.GenericMachineIdentifierPath)
 	}
 
 	return args, nil

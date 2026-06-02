@@ -242,6 +242,8 @@ func (vm *VirtualMachine) UnmarshalJSON(b []byte) error {
 			if err == nil {
 				vm.Ignition = &ignition
 			}
+		case "genericMachineIdentifierPath":
+			err = json.Unmarshal(*rawMsg, &vm.GenericMachineIdentifierPath)
 		}
 
 		if err != nil {
