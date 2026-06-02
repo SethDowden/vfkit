@@ -18,6 +18,16 @@ Set the log-level for VFKit. Supported values are `debug`, `info`, and `error`.
 The URI (address) of the RESTful service. By default it’s disabled. Valid schemes are
 `tcp`, `none`, or `unix`. In the case of unix, the "host" portion would be a path to where the unix domain socket will be stored. A scheme of `none` disables the RESTful service.
 
+- `--restore-from`
+
+Path to a VM state file previously written by `POST /vm/save`. For Linux/EFI
+guests, this requires `--machine-identifier-path`.
+
+- `--machine-identifier-path`
+
+Path to a generic VM machine identifier file. Use the same file when saving and
+restoring Linux/EFI guests.
+
 ### Virtual Machine Resources
 
 These options specify the amount of RAM and the number of CPUs which will be available to the virtual machine.
@@ -563,6 +573,16 @@ GET /vm/inspect
 ```
 
 Response: `{ "cpus": uint, "memory": uint64, "devices": []config.VirtIODevice }`
+
+### Save VM state
+
+Save the state of a paused virtual machine to disk.
+
+```HTTP
+POST /vm/save { "path": "/absolute/path/to/savefile" }
+```
+
+Response: `HTTP 204`
 
 ## Enabling a Graphical User Interface
 
