@@ -84,6 +84,25 @@ func newVMConfiguration(opts *cmdline.Options) (*config.VirtualMachine, error) {
 		return nil, fmt.Errorf("nested virtualization is not supported")
 	}
 	vmConfig.Nested = opts.Nested
+	vmConfig.GenericMachineIdentifierPath = opts.GenericMachineIdentifierPath
+
+	// Generic guests must reuse the same machine identifier when restoring a
+	// saved state. macOS guests carry their identity through the macOS bootloader.
+	if opts.RestoreFrom != "" {
+		if _, isMacOS := bootloader.(*config.MacOSBootloader); !isMacOS {
+			if opts.GenericMachineIdentifierPath == "" {
+				return nil, fmt.Errorf("--restore-from requires --machine-identifier-path for Linux/EFI guests")
+			}
+			info, err := os.Stat(opts.GenericMachineIdentifierPath)
+			if err != nil {
+				return nil, fmt.Errorf("--restore-from requires an existing --machine-identifier-path for Linux/EFI guests: %w", err)
+			}
+			if info.Size() == 0 {
+				return nil, fmt.Errorf("--restore-from requires a non-empty --machine-identifier-path for Linux/EFI guests")
+			}
+		}
+	}
+
 	log.Info("virtual machine parameters:")
 	log.Infof("\tvCPUs: %d", opts.Vcpus)
 	log.Infof("\tmemory: %d MiB", opts.MemoryMiB)
@@ -216,11 +235,11 @@ func runVFKit(vmConfig *config.VirtualMachine, opts *cmdline.Options) error {
 
 	}
 	util.SetupExitSignalHandling(shutdownFunc)
-	return runVirtualMachine(vmConfig, vfVM)
+	return runVirtualMachine(vmConfig, vfVM, opts.RestoreFrom)
 }
 
-func runVirtualMachine(vmConfig *config.VirtualMachine, vm *vf.VirtualMachine) error {
-	if vm.Config().Ignition != nil {
+func runVirtualMachine(vmConfig *config.VirtualMachine, vm *vf.VirtualMachine, restorePath string) error {
+	if vm.Config().Ignition != nil && restorePath == "" {
 		go func() {
 			if err := startIgnitionProvisionerServer(vm, vmConfig.Ignition.ConfigPath, vmConfig.Ignition.VsockPort); err != nil {
 				log.Error(err)
@@ -229,8 +248,17 @@ func runVirtualMachine(vmConfig *config.VirtualMachine, vm *vf.VirtualMachine) e
 		}()
 	}
 
-	if err := vm.Start(); err != nil {
-		return err
+	if restorePath != "" {
+		if err := vm.RestoreMachineState(restorePath); err != nil {
+			return fmt.Errorf("failed to restore VM state from %s: %w", restorePath, err)
+		}
+		if err := vm.Resume(); err != nil {
+			return fmt.Errorf("failed to resume restored VM: %w", err)
+		}
+	} else {
+		if err := vm.Start(); err != nil {
+			return fmt.Errorf("failed to start VM: %w", err)
+		}
 	}
 
 	if err := waitForVMState(vm, vz.VirtualMachineStateRunning, time.After(5*time.Second)); err != nil {

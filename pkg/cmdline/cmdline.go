@@ -31,6 +31,9 @@ type Options struct {
 	Nested bool
 
 	PidFile string
+
+	GenericMachineIdentifierPath string
+	RestoreFrom                  string
 }
 
 const DefaultRestfulURI = "none://"
@@ -62,4 +65,6 @@ func AddFlags(cmd *cobra.Command, opts *Options) {
 	cmd.Flags().VarP(&opts.CloudInitFiles, "cloud-init", "", "path to user-data and meta-data cloud-init configuration files")
 	cmd.Flags().BoolVarP(&opts.Nested, "nested", "n", false, "enable nested virtualization")
 	cmd.Flags().StringVar(&opts.PidFile, "pidfile", "", "path to the pid file")
+	cmd.Flags().StringVar(&opts.GenericMachineIdentifierPath, "machine-identifier-path", "", "path to the generic machine identifier file (required with --restore-from for Linux/EFI guests)")
+	cmd.Flags().StringVar(&opts.RestoreFrom, "restore-from", "", "restore VM state from a previously saved file at startup")
 }

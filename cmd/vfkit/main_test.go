@@ -196,6 +196,62 @@ func TestGUIWithExistingInputAndNoGPU(t *testing.T) {
 	assert.True(t, gpuDevices[0].UsesGUI)
 }
 
+func TestRestoreFromRequiresMachineIdentifierPath(t *testing.T) {
+	tests := []struct {
+		name        string
+		setup       func(t *testing.T) string
+		expectedErr string
+	}{
+		{
+			name:        "missing path",
+			expectedErr: "--restore-from requires --machine-identifier-path",
+		},
+		{
+			name: "missing file",
+			setup: func(t *testing.T) string {
+				return filepath.Join(t.TempDir(), "missing.machineid")
+			},
+			expectedErr: "--restore-from requires an existing --machine-identifier-path",
+		},
+		{
+			name: "empty file",
+			setup: func(t *testing.T) string {
+				path := filepath.Join(t.TempDir(), "empty.machineid")
+				require.NoError(t, os.WriteFile(path, []byte{}, 0600))
+				return path
+			},
+			expectedErr: "--restore-from requires a non-empty --machine-identifier-path",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := getTestVMOptions(t)
+			opts.RestoreFrom = filepath.Join(t.TempDir(), "vm.state")
+			if tt.setup != nil {
+				opts.GenericMachineIdentifierPath = tt.setup(t)
+			}
+
+			vmConfig, err := newVMConfiguration(opts)
+			require.ErrorContains(t, err, tt.expectedErr)
+			require.Nil(t, vmConfig)
+		})
+	}
+}
+
+func TestRestoreFromPreservesMachineIdentifierPath(t *testing.T) {
+	genericMachineIdentifierPath := filepath.Join(t.TempDir(), "machine.id")
+	require.NoError(t, os.WriteFile(genericMachineIdentifierPath, []byte("machine-id"), 0600))
+
+	opts := getTestVMOptions(t)
+	opts.RestoreFrom = filepath.Join(t.TempDir(), "vm.state")
+	opts.GenericMachineIdentifierPath = genericMachineIdentifierPath
+
+	vmConfig, err := newVMConfiguration(opts)
+	require.NoError(t, err)
+	require.Equal(t, genericMachineIdentifierPath, vmConfig.GenericMachineIdentifierPath)
+}
+
 func getTestAssetsDir() (string, error) {
 	currentDir, err := os.Getwd()
 	if err != nil {
