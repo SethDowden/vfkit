@@ -9,6 +9,8 @@ package vf
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/Code-Hex/vz/v3"
 	"github.com/crc-org/vfkit/pkg/config"
@@ -111,9 +113,9 @@ func NewVirtualMachineConfiguration(vmConfig *config.VirtualMachine) (*VirtualMa
 }
 
 func NewGenericPlatformConfiguration(vmConfig config.VirtualMachine) (vz.PlatformConfiguration, error) {
-	identifier, err := vz.NewGenericMachineIdentifier()
+	identifier, err := newGenericMachineIdentifier(vmConfig.GenericMachineIdentifierPath)
 	if err != nil {
-		return nil, fmt.Errorf("error generating vz identifier: %v", err)
+		return nil, err
 	}
 	platformConfig, err := vz.NewGenericPlatformConfiguration(
 		vz.WithGenericMachineIdentifier(identifier),
@@ -129,6 +131,37 @@ func NewGenericPlatformConfiguration(vmConfig config.VirtualMachine) (vz.Platfor
 		}
 	}
 	return platformConfig, nil
+}
+
+func newGenericMachineIdentifier(path string) (*vz.GenericMachineIdentifier, error) {
+	if path != "" {
+		info, err := os.Stat(path)
+		switch {
+		case err == nil && info.Size() > 0:
+			id, err := vz.NewGenericMachineIdentifierWithDataPath(path)
+			if err != nil {
+				return nil, fmt.Errorf("error loading generic machine identifier from %s: %w", path, err)
+			}
+			return id, nil
+		case err != nil && !os.IsNotExist(err):
+			return nil, fmt.Errorf("error checking generic machine identifier %s: %w", path, err)
+		}
+	}
+
+	identifier, err := vz.NewGenericMachineIdentifier()
+	if err != nil {
+		return nil, fmt.Errorf("error generating vz identifier: %w", err)
+	}
+	if path == "" {
+		return identifier, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return nil, fmt.Errorf("error creating generic machine identifier directory: %w", err)
+	}
+	if err := os.WriteFile(path, identifier.DataRepresentation(), 0600); err != nil {
+		return nil, fmt.Errorf("error writing generic machine identifier to %s: %w", path, err)
+	}
+	return identifier, nil
 }
 
 func (cfg *VirtualMachineConfiguration) toVz() (*vz.VirtualMachineConfiguration, error) {
