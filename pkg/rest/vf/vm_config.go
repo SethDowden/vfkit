@@ -3,6 +3,7 @@ package rest
 import (
 	"net/http"
 
+	"github.com/Code-Hex/vz/v3"
 	"github.com/crc-org/vfkit/pkg/rest/define"
 	"github.com/crc-org/vfkit/pkg/vf"
 	"github.com/gin-gonic/gin"
@@ -59,4 +60,42 @@ func (vm *VzVirtualMachine) SetVMState(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusAccepted)
+}
+
+// vmStateSaver is the virtual machine behavior SaveVMState needs.
+type vmStateSaver interface {
+	State() vz.VirtualMachineState
+	SaveMachineState(path string) error
+}
+
+// SaveVMState saves the state of a paused virtual machine to disk.
+// The VM must be in the paused state before calling this endpoint.
+func (vm *VzVirtualMachine) SaveVMState(c *gin.Context) {
+	saveVMState(c, vm)
+}
+
+func saveVMState(c *gin.Context, vm vmStateSaver) {
+	var (
+		req define.SaveStateRequest
+	)
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if req.Path == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "missing path"})
+		return
+	}
+	if vm.State() != vz.VirtualMachineStatePaused {
+		c.JSON(http.StatusConflict, gin.H{"error": "virtual machine must be paused before saving state"})
+		return
+	}
+
+	if err := vm.SaveMachineState(req.Path); err != nil {
+		logrus.Errorf("failed to save VM state to %q: %v", req.Path, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.Status(http.StatusNoContent)
 }

@@ -14,3 +14,8 @@ const (
 	Stop     StateChange = "Stop"
 	HardStop StateChange = "HardStop"
 )
+
+// SaveStateRequest is the request body for the /vm/save endpoint.
+type SaveStateRequest struct {
+	Path string `json:"path"`
+}

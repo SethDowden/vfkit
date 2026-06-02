@@ -100,6 +100,7 @@ func NewServer(inspector VirtualMachineInspector, stateHandler VirtualMachineSta
 	// Handlers for the restful service.  This is where endpoints are defined.
 	r.GET("/vm/state", stateHandler.GetVMState)
 	r.POST("/vm/state", stateHandler.SetVMState)
+	r.POST("/vm/save", stateHandler.SaveVMState)
 	r.GET("/vm/inspect", inspector.Inspect)
 	return &s, nil
 }
@@ -111,6 +112,7 @@ type VirtualMachineInspector interface {
 type VirtualMachineStateHandler interface {
 	GetVMState(c *gin.Context)
 	SetVMState(c *gin.Context)
+	SaveVMState(c *gin.Context)
 }
 
 // parseRestfulURI validates the input URI and returns an URL object
